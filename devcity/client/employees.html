@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DevCity — HR Room</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<nav class="navbar">
+  <div class="brand"><span class="dot">▣</span> DevCity</div>
+  <div class="nav-links">
+    <a href="office.html">Office</a>
+    <a href="office3d.html">3D Office</a>
+    <a href="dashboard.html">Dashboard</a>
+    <a href="employees.html">HR</a>
+    <a href="board.html">Projects</a>
+    <a href="chat.html">Chat</a>
+    <a href="#" id="logout-link" class="btn btn-ghost btn-sm">Log out</a>
+  </div>
+</nav>
+
+<div class="container mt-32">
+  <div class="flex-between">
+    <div>
+      <h1>👥 HR Room</h1>
+      <p>Add teammates, assign roles, and track leave.</p>
+    </div>
+    <button class="btn btn-primary" id="open-add">+ Add employee</button>
+  </div>
+
+  <div class="card mt-24" id="add-card" style="display:none;">
+    <h3>New employee</h3>
+    <div class="grid-3">
+      <div><label>Name</label><input id="emp-name" placeholder="Priya Sharma" /></div>
+      <div><label>Email</label><input id="emp-email" placeholder="priya@company.dev" /></div>
+      <div><label>Role</label>
+        <select id="emp-role">
+          <option>Team Leader</option>
+          <option>Junior Data Analyst</option>
+          <option>Senior Data Analyst</option>
+          <option>Sales Force Officer</option>
+          <option>Frontend Developer</option>
+          <option>Backend Developer</option>
+          <option>Business Intelligence</option>
+          <option>Designer</option>
+        </select>
+      </div>
+    </div>
+    <label>Monthly salary (₹)</label>
+    <input id="emp-salary" type="number" placeholder="50000" />
+    <div class="error-text" id="add-error"></div>
+    <div style="display:flex; gap:10px; margin-top:16px;">
+      <button class="btn btn-primary btn-sm" id="save-emp">Save employee</button>
+      <button class="btn btn-ghost btn-sm" id="cancel-add">Cancel</button>
+    </div>
+  </div>
+
+  <div class="card mt-24">
+    <table>
+      <thead>
+        <tr><th>Name</th><th>Role</th><th>Email</th><th>Salary</th><th>Status</th><th>Performance</th><th></th></tr>
+      </thead>
+      <tbody id="emp-rows"></tbody>
+    </table>
+    <div class="empty-state hidden" id="empty-state">No employees yet — add your first teammate above.</div>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script>
+  DevCity.requireAuth();
+  document.getElementById('logout-link').addEventListener('click', (e) => { e.preventDefault(); DevCity.logout(); });
+
+  const addCard = document.getElementById('add-card');
+  document.getElementById('open-add').onclick = () => addCard.style.display = 'block';
+  document.getElementById('cancel-add').onclick = () => addCard.style.display = 'none';
+
+  async function loadEmployees() {
+    const employees = await DevCity.request('/employees');
+    const rows = document.getElementById('emp-rows');
+    document.getElementById('empty-state').classList.toggle('hidden', employees.length > 0);
+    rows.innerHTML = employees.map(emp => `
+      <tr>
+        <td>${emp.name}</td>
+        <td>${emp.role}</td>
+        <td>${emp.email}</td>
+        <td>₹${emp.salary?.toLocaleString() || 0}</td>
+        <td>
+          <button class="btn btn-ghost btn-sm toggle-leave" data-id="${emp._id}" data-leave="${emp.onLeave}">
+            ${emp.onLeave ? 'On leave' : 'Active'}
+          </button>
+        </td>
+        <td>${emp.performanceScore}/100</td>
+        <td><button class="btn btn-danger btn-sm remove-emp" data-id="${emp._id}">Remove</button></td>
+      </tr>
+    `).join('');
+
+    document.querySelectorAll('.toggle-leave').forEach(btn => {
+      btn.onclick = async () => {
+        await DevCity.request(`/employees/${btn.dataset.id}`, {
+          method: 'PATCH',
+          body: { onLeave: !(btn.dataset.leave === 'true') },
+        });
+        loadEmployees();
+      };
+    });
+    document.querySelectorAll('.remove-emp').forEach(btn => {
+      btn.onclick = async () => {
+        if (!confirm('Remove this employee?')) return;
+        await DevCity.request(`/employees/${btn.dataset.id}`, { method: 'DELETE' });
+        loadEmployees();
+      };
+    });
+  }
+
+  document.getElementById('save-emp').onclick = async () => {
+    const errorEl = document.getElementById('add-error');
+    errorEl.textContent = '';
+    try {
+      await DevCity.request('/employees', {
+        method: 'POST',
+        body: {
+          name: document.getElementById('emp-name').value,
+          email: document.getElementById('emp-email').value,
+          role: document.getElementById('emp-role').value,
+          salary: Number(document.getElementById('emp-salary').value) || 0,
+        },
+      });
+      addCard.style.display = 'none';
+      ['emp-name','emp-email','emp-salary'].forEach(id => document.getElementById(id).value = '');
+      loadEmployees();
+    } catch (err) {
+      errorEl.textContent = err.message;
+    }
+  };
+
+  loadEmployees();
+</script>
+
+</body>
+</html>

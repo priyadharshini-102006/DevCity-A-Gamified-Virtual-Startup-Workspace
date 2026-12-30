@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DevCity — CEO Room</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<nav class="navbar">
+  <div class="brand"><span class="dot">▣</span> DevCity</div>
+  <div class="nav-links">
+    <a href="office.html">Office</a>
+    <a href="office3d.html">3D Office</a>
+    <a href="dashboard.html">Dashboard</a>
+    <a href="employees.html">HR</a>
+    <a href="board.html">Projects</a>
+    <a href="chat.html">Chat</a>
+    <a href="#" id="logout-link" class="btn btn-ghost btn-sm">Log out</a>
+  </div>
+</nav>
+
+<div class="container mt-32">
+  <h1>🏢 CEO Room</h1>
+  <p>A pulse check on the whole company.</p>
+
+  <div class="grid-4 mt-24">
+    <div class="stat-card"><div class="value" id="stat-employees">—</div><div class="label">Employees</div></div>
+    <div class="stat-card"><div class="value" id="stat-projects">—</div><div class="label">Active projects</div></div>
+    <div class="stat-card"><div class="value" id="stat-tasks">—</div><div class="label">Total tasks</div></div>
+    <div class="stat-card"><div class="value" id="stat-sprint">—</div><div class="label">Sprint progress</div></div>
+  </div>
+
+  <div class="card mt-24">
+    <h3>Task breakdown</h3>
+    <div id="task-bars" style="margin-top:16px; display:flex; flex-direction:column; gap:12px;"></div>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script>
+  DevCity.requireAuth();
+  document.getElementById('logout-link').addEventListener('click', (e) => { e.preventDefault(); DevCity.logout(); });
+
+  function bar(label, value, total, color) {
+    const pct = total ? Math.round((value / total) * 100) : 0;
+    return `
+      <div>
+        <div class="flex-between" style="font-size:13px; margin-bottom:4px;">
+          <span style="color:var(--text-muted)">${label}</span>
+          <span>${value}</span>
+        </div>
+        <div style="background:var(--bg-raised); border-radius:6px; height:8px; overflow:hidden;">
+          <div style="width:${pct}%; height:100%; background:${color};"></div>
+        </div>
+      </div>`;
+  }
+
+  async function load() {
+    try {
+      const { stats } = await DevCity.request('/dashboard');
+      document.getElementById('stat-employees').textContent = stats.employeeCount;
+      document.getElementById('stat-projects').textContent = stats.activeProjects;
+      document.getElementById('stat-tasks').textContent = stats.totalTasks;
+      document.getElementById('stat-sprint').textContent = `${stats.sprintProgress}%`;
+
+      document.getElementById('task-bars').innerHTML = [
+        bar('Backlog', stats.backlogTasks, stats.totalTasks, '#8b92a5'),
+        bar('In Progress', stats.inProgressTasks, stats.totalTasks, '#f5c242'),
+        bar('Review', stats.reviewTasks, stats.totalTasks, '#4fd1c5'),
+        bar('Done', stats.completedTasks, stats.totalTasks, '#7ee787'),
+      ].join('');
+    } catch (err) {
+      document.querySelector('.container').innerHTML += `<p class="error-text">${err.message}</p>`;
+    }
+  }
+  load();
+</script>
+
+</body>
+</html>

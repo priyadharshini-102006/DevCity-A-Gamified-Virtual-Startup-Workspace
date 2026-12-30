@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DevCity — Finance Room</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<nav class="navbar">
+  <div class="brand"><span class="dot">▣</span> DevCity</div>
+  <div class="nav-links">
+    <a href="office.html">Office</a>
+    <a href="office3d.html">3D Office</a>
+    <a href="dashboard.html">Dashboard</a>
+    <a href="employees.html">HR</a>
+    <a href="board.html">Projects</a>
+    <a href="chat.html">Chat</a>
+    <a href="#" id="logout-link" class="btn btn-ghost btn-sm">Log out</a>
+  </div>
+</nav>
+
+<div class="container mt-32">
+  <div class="flex-between">
+    <div>
+      <h1>📈 Finance Room</h1>
+      <p>Track income and expenses — your CEO Room revenue figure updates from this.</p>
+    </div>
+    <button class="btn btn-primary" id="open-add">+ Add entry</button>
+  </div>
+
+  <div class="grid-3 mt-24">
+    <div class="stat-card"><div class="value" style="color:var(--teal)" id="stat-income">₹0</div><div class="label">Total income</div></div>
+    <div class="stat-card"><div class="value" style="color:var(--red)" id="stat-expense">₹0</div><div class="label">Total expense</div></div>
+    <div class="stat-card"><div class="value" id="stat-net">₹0</div><div class="label">Net revenue</div></div>
+  </div>
+
+  <div class="card mt-24" id="add-card" style="display:none;">
+    <div class="grid-3">
+      <div><label>Type</label>
+        <select id="entry-type"><option>Income</option><option>Expense</option></select>
+      </div>
+      <div><label>Label</label><input id="entry-label" placeholder="Client payment / AWS bill" /></div>
+      <div><label>Amount (₹)</label><input id="entry-amount" type="number" min="0" placeholder="10000" /></div>
+    </div>
+    <label>Note (optional)</label>
+    <input id="entry-note" placeholder="Any extra detail" />
+    <div class="error-text" id="add-error"></div>
+    <div style="display:flex; gap:10px; margin-top:16px;">
+      <button class="btn btn-primary btn-sm" id="save-entry">Save entry</button>
+      <button class="btn btn-ghost btn-sm" id="cancel-add">Cancel</button>
+    </div>
+  </div>
+
+  <div class="card mt-24">
+    <table>
+      <thead><tr><th>Date</th><th>Type</th><th>Label</th><th>Note</th><th>Amount</th><th></th></tr></thead>
+      <tbody id="entry-rows"></tbody>
+    </table>
+    <div class="empty-state hidden" id="empty-state">No entries yet — log your first income or expense above.</div>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script>
+  DevCity.requireAuth();
+  document.getElementById('logout-link').addEventListener('click', (e) => { e.preventDefault(); DevCity.logout(); });
+
+  const addCard = document.getElementById('add-card');
+  document.getElementById('open-add').onclick = () => addCard.style.display = 'block';
+  document.getElementById('cancel-add').onclick = () => addCard.style.display = 'none';
+
+  function fmt(n) { return `₹${Number(n).toLocaleString()}`; }
+
+  async function loadEntries() {
+    const { entries, summary } = await DevCity.request('/finance');
+    document.getElementById('stat-income').textContent = fmt(summary.income);
+    document.getElementById('stat-expense').textContent = fmt(summary.expense);
+    document.getElementById('stat-net').textContent = fmt(summary.net);
+
+    document.getElementById('empty-state').classList.toggle('hidden', entries.length > 0);
+    document.getElementById('entry-rows').innerHTML = entries.map(e => `
+      <tr>
+        <td>${new Date(e.createdAt).toLocaleDateString()}</td>
+        <td><span class="priority-tag ${e.type === 'Income' ? 'priority-Low' : 'priority-High'}">${e.type}</span></td>
+        <td>${e.label}</td>
+        <td style="color:var(--text-muted)">${e.note || '—'}</td>
+        <td>${fmt(e.amount)}</td>
+        <td><button class="btn btn-danger btn-sm remove-entry" data-id="${e._id}">Remove</button></td>
+      </tr>
+    `).join('');
+
+    document.querySelectorAll('.remove-entry').forEach(btn => {
+      btn.onclick = async () => {
+        await DevCity.request(`/finance/${btn.dataset.id}`, { method: 'DELETE' });
+        loadEntries();
+      };
+    });
+  }
+
+  document.getElementById('save-entry').onclick = async () => {
+    const errorEl = document.getElementById('add-error');
+    errorEl.textContent = '';
+    try {
+      await DevCity.request('/finance', {
+        method: 'POST',
+        body: {
+          type: document.getElementById('entry-type').value,
+          label: document.getElementById('entry-label').value,
+          amount: document.getElementById('entry-amount').value,
+          note: document.getElementById('entry-note').value,
+        },
+      });
+      addCard.style.display = 'none';
+      ['entry-label','entry-amount','entry-note'].forEach(id => document.getElementById(id).value = '');
+      loadEntries();
+    } catch (err) {
+      errorEl.textContent = err.message;
+    }
+  };
+
+  loadEntries();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DevCity — Knowledge Room</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<nav class="navbar">
+  <div class="brand"><span class="dot">▣</span> DevCity</div>
+  <div class="nav-links">
+    <a href="office.html">Office</a>
+    <a href="office3d.html">3D Office</a>
+    <a href="dashboard.html">Dashboard</a>
+    <a href="employees.html">HR</a>
+    <a href="board.html">Projects</a>
+    <a href="chat.html">Chat</a>
+    <a href="#" id="logout-link" class="btn btn-ghost btn-sm">Log out</a>
+  </div>
+</nav>
+
+<div class="container mt-32">
+  <div class="flex-between">
+    <div>
+      <h1>📚 Knowledge Room</h1>
+      <p>Team docs, notes, and onboarding material — searchable in one place.</p>
+    </div>
+    <button class="btn btn-primary" id="open-add">+ New doc</button>
+  </div>
+
+  <div class="card mt-24" id="add-card" style="display:none;">
+    <label>Title</label>
+    <input id="doc-title" placeholder="Deployment checklist" />
+    <label>Content</label>
+    <textarea id="doc-content" placeholder="Write your doc here — plain text or Markdown-style notes." style="min-height:140px;"></textarea>
+    <div class="error-text" id="add-error"></div>
+    <div style="display:flex; gap:10px; margin-top:16px;">
+      <button class="btn btn-primary btn-sm" id="save-doc">Save doc</button>
+      <button class="btn btn-ghost btn-sm" id="cancel-add">Cancel</button>
+    </div>
+  </div>
+
+  <input id="search-box" placeholder="🔍 Search docs by title…" class="mt-24" />
+
+  <div class="grid-3 mt-24" id="doc-grid"></div>
+  <div class="empty-state hidden" id="empty-state">No docs yet — write your team's first note above.</div>
+</div>
+
+<!-- Simple in-page doc viewer -->
+<div id="doc-modal" class="hidden" style="position:fixed; inset:0; background:rgba(0,0,0,0.6); display:flex; align-items:center; justify-content:center; z-index:20;">
+  <div class="card" style="max-width:640px; width:92%; max-height:80vh; overflow-y:auto;">
+    <div class="flex-between">
+      <h3 id="modal-title" style="margin:0;"></h3>
+      <button class="btn btn-ghost btn-sm" id="close-modal">Close</button>
+    </div>
+    <p style="font-size:12px; color:var(--text-muted); margin-top:6px;" id="modal-meta"></p>
+    <p id="modal-content" style="white-space:pre-wrap; color:var(--text); margin-top:16px;"></p>
+    <button class="btn btn-danger btn-sm" id="modal-delete" style="margin-top:20px;">Delete this doc</button>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script>
+  DevCity.requireAuth();
+  document.getElementById('logout-link').addEventListener('click', (e) => { e.preventDefault(); DevCity.logout(); });
+
+  const addCard = document.getElementById('add-card');
+  document.getElementById('open-add').onclick = () => addCard.style.display = 'block';
+  document.getElementById('cancel-add').onclick = () => addCard.style.display = 'none';
+
+  let allDocs = [];
+
+  async function loadDocs() {
+    allDocs = await DevCity.request('/knowledge');
+    renderDocs(allDocs);
+  }
+
+  function renderDocs(docs) {
+    document.getElementById('empty-state').classList.toggle('hidden', docs.length > 0);
+    document.getElementById('doc-grid').innerHTML = docs.map(d => `
+      <div class="card doc-card" data-id="${d._id}" style="cursor:pointer;">
+        <h3 style="font-size:15px;">${d.title}</h3>
+        <p style="font-size:12.5px;">${(d.content || '').slice(0, 90) || 'No content yet.'}${d.content?.length > 90 ? '…' : ''}</p>
+        <p style="font-size:11px; color:var(--text-muted); margin-top:10px;">by ${d.author || 'Unknown'} · ${DevCity.timeAgo(d.createdAt)}</p>
+      </div>
+    `).join('');
+
+    document.querySelectorAll('.doc-card').forEach(card => {
+      card.onclick = () => openDoc(card.dataset.id);
+    });
+  }
+
+  document.getElementById('search-box').addEventListener('input', (e) => {
+    const q = e.target.value.toLowerCase();
+    renderDocs(allDocs.filter(d => d.title.toLowerCase().includes(q)));
+  });
+
+  document.getElementById('save-doc').onclick = async () => {
+    const errorEl = document.getElementById('add-error');
+    errorEl.textContent = '';
+    try {
+      await DevCity.request('/knowledge', {
+        method: 'POST',
+        body: {
+          title: document.getElementById('doc-title').value,
+          content: document.getElementById('doc-content').value,
+        },
+      });
+      addCard.style.display = 'none';
+      document.getElementById('doc-title').value = '';
+      document.getElementById('doc-content').value = '';
+      loadDocs();
+    } catch (err) {
+      errorEl.textContent = err.message;
+    }
+  };
+
+  let openDocId = null;
+  function openDoc(id) {
+    const doc = allDocs.find(d => d._id === id);
+    if (!doc) return;
+    openDocId = id;
+    document.getElementById('modal-title').textContent = doc.title;
+    document.getElementById('modal-meta').textContent = `by ${doc.author || 'Unknown'} · ${DevCity.timeAgo(doc.createdAt)}`;
+    document.getElementById('modal-content').textContent = doc.content || 'No content yet.';
+    document.getElementById('doc-modal').classList.remove('hidden');
+  }
+  document.getElementById('close-modal').onclick = () => document.getElementById('doc-modal').classList.add('hidden');
+  document.getElementById('modal-delete').onclick = async () => {
+    if (!openDocId || !confirm('Delete this doc?')) return;
+    await DevCity.request(`/knowledge/${openDocId}`, { method: 'DELETE' });
+    document.getElementById('doc-modal').classList.add('hidden');
+    loadDocs();
+  };
+
+  loadDocs();
+</script>
+
+</body>
+</html>

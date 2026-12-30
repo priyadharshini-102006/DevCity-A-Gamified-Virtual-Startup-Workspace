@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DevCity — Create your company</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<div class="auth-shell">
+  <div class="auth-card">
+    <h2>Found your startup</h2>
+    <p class="sub">You'll become the Founder of a brand-new virtual office.</p>
+
+    <form id="signup-form">
+      <label for="name">Your name</label>
+      <input id="name" type="text" required placeholder="Ada Lovelace" />
+
+      <label for="companyName">Company name</label>
+      <input id="companyName" type="text" required placeholder="Lovelace Labs" />
+
+      <label for="email">Email</label>
+      <input id="email" type="email" required placeholder="ada@lovelace.dev" />
+
+      <label for="password">Password</label>
+      <input id="password" type="password" required minlength="6" placeholder="At least 6 characters" />
+
+      <div class="error-text" id="error"></div>
+
+      <button class="btn btn-primary" type="submit" style="width:100%; margin-top:18px;" id="submit-btn">
+        Create company &amp; enter office
+      </button>
+    </form>
+
+    <p style="text-align:center; margin-top:18px; font-size:13.5px;">
+      Already have a company? <a href="login.html" style="color:var(--amber);">Log in</a>
+    </p>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script>
+  document.getElementById('signup-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById('submit-btn');
+    const errorEl = document.getElementById('error');
+    errorEl.textContent = '';
+    btn.disabled = true;
+    btn.textContent = 'Creating...';
+
+    try {
+      const data = await DevCity.request('/auth/register', {
+        method: 'POST',
+        body: {
+          name: document.getElementById('name').value,
+          companyName: document.getElementById('companyName').value,
+          email: document.getElementById('email').value,
+          password: document.getElementById('password').value,
+        },
+      });
+      DevCity.setSession(data);
+      window.location.href = 'office.html';
+    } catch (err) {
+      errorEl.textContent = err.message;
+      btn.disabled = false;
+      btn.textContent = 'Create company & enter office';
+    }
+  });
+</script>
+
+</body>
+</html>

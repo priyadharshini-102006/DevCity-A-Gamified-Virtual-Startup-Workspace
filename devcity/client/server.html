@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DevCity — Server Room</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<nav class="navbar">
+  <div class="brand"><span class="dot">▣</span> DevCity</div>
+  <div class="nav-links">
+    <a href="office.html">Office</a>
+    <a href="office3d.html">3D Office</a>
+    <a href="dashboard.html">Dashboard</a>
+    <a href="employees.html">HR</a>
+    <a href="board.html">Projects</a>
+    <a href="chat.html">Chat</a>
+    <a href="#" id="logout-link" class="btn btn-ghost btn-sm">Log out</a>
+  </div>
+</nav>
+
+<div class="container mt-32">
+  <div class="flex-between">
+    <div>
+      <h1>🖥️ Server Room</h1>
+      <p>Deployment history for your startup's environments.</p>
+    </div>
+    <button class="btn btn-primary" id="open-deploy">🚀 Deploy</button>
+  </div>
+
+  <div class="card mt-24" id="deploy-card" style="display:none;">
+    <div class="grid-3">
+      <div><label>Environment</label>
+        <select id="deploy-env"><option>Staging</option><option>Production</option></select>
+      </div>
+      <div><label>Version</label><input id="deploy-version" placeholder="v1.0.3" /></div>
+    </div>
+    <div class="error-text" id="deploy-error"></div>
+    <div style="display:flex; gap:10px; margin-top:16px;">
+      <button class="btn btn-primary btn-sm" id="save-deploy">Start deployment</button>
+      <button class="btn btn-ghost btn-sm" id="cancel-deploy">Cancel</button>
+    </div>
+    <p style="font-size:12px; margin-top:12px;">
+      Note: this simulates a deployment outcome (mostly succeeds, occasionally fails) so the
+      workflow is real — there's no actual server behind it yet. Swap this for a real CI/CD
+      webhook whenever you're ready to wire one in.
+    </p>
+  </div>
+
+  <div class="card mt-24">
+    <table>
+      <thead><tr><th>Date</th><th>Environment</th><th>Version</th><th>Status</th><th>Triggered by</th></tr></thead>
+      <tbody id="deploy-rows"></tbody>
+    </table>
+    <div class="empty-state hidden" id="empty-state">No deployments yet — trigger your first one above.</div>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script>
+  DevCity.requireAuth();
+  document.getElementById('logout-link').addEventListener('click', (e) => { e.preventDefault(); DevCity.logout(); });
+
+  const deployCard = document.getElementById('deploy-card');
+  document.getElementById('open-deploy').onclick = () => deployCard.style.display = 'block';
+  document.getElementById('cancel-deploy').onclick = () => deployCard.style.display = 'none';
+
+  function statusTag(status) {
+    const cls = status === 'Success' ? 'priority-Low' : status === 'Failed' ? 'priority-High' : 'priority-Medium';
+    return `<span class="priority-tag ${cls}">${status}</span>`;
+  }
+
+  async function loadDeployments() {
+    const deployments = await DevCity.request('/deployments');
+    document.getElementById('empty-state').classList.toggle('hidden', deployments.length > 0);
+    document.getElementById('deploy-rows').innerHTML = deployments.map(d => `
+      <tr>
+        <td>${new Date(d.createdAt).toLocaleString()}</td>
+        <td>${d.environment}</td>
+        <td>${d.version}</td>
+        <td>${statusTag(d.status)}</td>
+        <td>${d.triggeredBy}</td>
+      </tr>
+    `).join('');
+  }
+
+  document.getElementById('save-deploy').onclick = async () => {
+    const errorEl = document.getElementById('deploy-error');
+    errorEl.textContent = '';
+    try {
+      await DevCity.request('/deployments', {
+        method: 'POST',
+        body: {
+          environment: document.getElementById('deploy-env').value,
+          version: document.getElementById('deploy-version').value,
+        },
+      });
+      deployCard.style.display = 'none';
+      document.getElementById('deploy-version').value = '';
+      loadDeployments();
+    } catch (err) {
+      errorEl.textContent = err.message;
+    }
+  };
+
+  loadDeployments();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DevCity — AI Assistant</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<nav class="navbar">
+  <div class="brand"><span class="dot">▣</span> DevCity</div>
+  <div class="nav-links">
+    <a href="office.html">Office</a>
+    <a href="office3d.html">3D Office</a>
+    <a href="dashboard.html">Dashboard</a>
+    <a href="employees.html">HR</a>
+    <a href="board.html">Projects</a>
+    <a href="chat.html">Chat</a>
+    <a href="#" id="logout-link" class="btn btn-ghost btn-sm">Log out</a>
+  </div>
+</nav>
+
+<div class="container mt-32" style="max-width:760px;">
+  <h1>🤖 AI Assistant</h1>
+  <p>Ask about your projects, get task breakdowns, or brainstorm — this calls OpenAI's API directly from your own server.</p>
+
+  <div class="card mt-24" id="ai-thread" style="min-height:320px; display:flex; flex-direction:column; gap:16px;">
+    <div class="empty-state" id="ai-empty">Ask something below to get started.</div>
+  </div>
+
+  <div style="display:flex; gap:10px; margin-top:16px;">
+    <input id="ai-input" placeholder="e.g. Break down 'launch a landing page' into tasks" />
+    <button class="btn btn-primary" id="ai-send">Ask</button>
+  </div>
+  <div class="error-text" id="ai-error"></div>
+</div>
+
+<script src="js/api.js"></script>
+<script>
+  DevCity.requireAuth();
+  document.getElementById('logout-link').addEventListener('click', (e) => { e.preventDefault(); DevCity.logout(); });
+
+  const thread = document.getElementById('ai-thread');
+  const empty = document.getElementById('ai-empty');
+  const input = document.getElementById('ai-input');
+  const sendBtn = document.getElementById('ai-send');
+  const errorEl = document.getElementById('ai-error');
+
+  function addBubble(who, text) {
+    empty.remove();
+    const div = document.createElement('div');
+    div.innerHTML = `
+      <div style="font-size:12px; color:${who === 'You' ? 'var(--amber)' : 'var(--teal)'}; font-weight:600; margin-bottom:4px;">${who}</div>
+      <div style="font-size:14px; white-space:pre-wrap;"></div>
+    `;
+    div.querySelector('div:last-child').textContent = text; // textContent avoids HTML injection
+    thread.appendChild(div);
+    thread.scrollTop = thread.scrollHeight;
+  }
+
+  async function ask() {
+    const prompt = input.value.trim();
+    if (!prompt) return;
+    errorEl.textContent = '';
+    addBubble('You', prompt);
+    input.value = '';
+    sendBtn.disabled = true;
+    sendBtn.textContent = 'Thinking…';
+
+    try {
+      const data = await DevCity.request('/ai/ask', { method: 'POST', body: { prompt } });
+      addBubble(data.configured ? 'AI Assistant' : 'System', data.reply);
+    } catch (err) {
+      errorEl.textContent = err.message;
+    } finally {
+      sendBtn.disabled = false;
+      sendBtn.textContent = 'Ask';
+    }
+  }
+
+  sendBtn.addEventListener('click', ask);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') ask(); });
+</script>
+
+</body>
+</html>

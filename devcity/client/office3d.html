@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DevCity — 3D Office</title>
+<link rel="stylesheet" href="css/style.css" />
+<style>
+  #scene-wrap { position: relative; height: calc(100vh - 66px); }
+  #canvas-holder { width: 100%; height: 100%; display: block; }
+  #hint {
+    position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%);
+    background: rgba(23,26,33,0.85); border: 1px solid var(--border);
+    padding: 8px 16px; border-radius: 20px; font-size: 12.5px; color: var(--text-muted);
+    pointer-events: none;
+  }
+  #room-tooltip {
+    position: absolute; padding: 8px 14px; background: rgba(23,26,33,0.95);
+    border: 1px solid var(--amber); border-radius: 8px; font-size: 13px;
+    pointer-events: none; display: none; transform: translate(-50%, -120%);
+    white-space: nowrap;
+  }
+  #hud-top {
+    position: absolute; top: 16px; left: 16px; display: flex; gap: 10px; align-items: center;
+  }
+  #loading-overlay {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: var(--bg); font-family: var(--font-display); color: var(--text-muted); font-size: 14px;
+  }
+</style>
+</head>
+<body>
+
+<nav class="navbar">
+  <div class="brand"><span class="dot">▣</span> DevCity</div>
+  <div class="nav-links">
+    <a href="office.html">2D Office</a>
+    <a href="office3d.html" style="color:var(--amber);">3D Office</a>
+    <a href="dashboard.html">Dashboard</a>
+    <a href="employees.html">HR</a>
+    <a href="board.html">Projects</a>
+    <a href="chat.html">Chat</a>
+    <a href="#" id="logout-link" class="btn btn-ghost btn-sm">Log out</a>
+  </div>
+</nav>
+
+<div id="scene-wrap">
+  <div id="loading-overlay">Loading your office…</div>
+  <canvas id="canvas-holder"></canvas>
+  <div id="hud-top">
+    <span class="pill" id="level-pill">Level 1 startup</span>
+    <span class="pill" id="headcount-pill">— employees on the floor</span>
+  </div>
+  <div id="room-tooltip"></div>
+  <div id="hint">Drag to orbit · Scroll to zoom · Click a lit building to enter</div>
+</div>
+
+<script src="js/vendor/three.min.js"></script>
+<script src="js/vendor/OrbitControls.js"></script>
+<script src="js/api.js"></script>
+<script>
+  DevCity.requireAuth();
+  document.getElementById('logout-link').addEventListener('click', (e) => { e.preventDefault(); DevCity.logout(); });
+
+  function showFatalError(message) {
+    const overlay = document.getElementById('loading-overlay');
+    overlay.innerHTML = `⚠️ ${message}`;
+    overlay.style.flexDirection = 'column';
+    overlay.style.textAlign = 'center';
+    overlay.style.padding = '40px';
+    overlay.style.gap = '10px';
+  }
+
+  if (typeof THREE === 'undefined') {
+    showFatalError(
+      'Could not load the 3D graphics library (Three.js).<br/>' +
+      'Make sure the client/js/vendor/ folder (three.min.js, OrbitControls.js) was copied along with the rest of client/, then refresh this page.'
+    );
+    throw new Error('THREE failed to load from local vendor files');
+  }
+  if (typeof THREE.OrbitControls === 'undefined') {
+    showFatalError(
+      'Three.js loaded, but its OrbitControls add-on did not.<br/>' +
+      'Make sure client/js/vendor/OrbitControls.js exists, then refresh this page.'
+    );
+    throw new Error('THREE.OrbitControls failed to load from local vendor files');
+  }
+
+  try {
+
+  // ---------------------------------------------------------------
+  // Room definitions: position on the floor grid, color, target page,
+  // and the company level required to unlock it.
+  // ---------------------------------------------------------------
+  const ROOMS = [
+    { key: 'ceo',       label: 'CEO Room',          emoji: '🏢', color: 0xf5c242, href: 'dashboard.html', unlockLevel: 1, pos: [-13.5, 0, -9] },
+    { key: 'dev',       label: 'Development Room',  emoji: '💻', color: 0x4fd1c5, href: 'board.html',     unlockLevel: 1, pos: [-4.5, 0, -9]  },
+    { key: 'hr',        label: 'HR Room',           emoji: '👥', color: 0xb794f6, href: 'employees.html', unlockLevel: 1, pos: [4.5, 0, -9]   },
+    { key: 'meeting',   label: 'Meeting Room',      emoji: '📅', color: 0x63b3ed, href: 'chat.html',      unlockLevel: 1, pos: [13.5, 0, -9]  },
+    { key: 'finance',   label: 'Finance Room',      emoji: '📈', color: 0x68d391, href: 'finance.html',   unlockLevel: 3, pos: [-13.5, 0, 9]  },
+    { key: 'knowledge', label: 'Knowledge Room',    emoji: '📚', color: 0xf6ad55, href: 'knowledge.html', unlockLevel: 4, pos: [-4.5, 0, 9]   },
+    { key: 'server',    label: 'Server Room',       emoji: '🖥️', color: 0xfc8181, href: 'server.html',    unlockLevel: 5, pos: [4.5, 0, 9]    },
+    { key: 'ai',        label: 'AI Assistant',      emoji: '🤖', color: 0xd6bcfa, href: 'ai.html',        unlockLevel: 5, pos: [13.5, 0, 9]   },
+  ];
+
+  let companyLevel = 1;
+  let employeeCount = 0;
+
+  // ---------------------------------------------------------------
+  // Basic Three.js setup
+  // ---------------------------------------------------------------
+  const canvas = document.getElementById('canvas-holder');
+  const wrap = document.getElementById('scene-wrap');
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0f1115);
+  scene.fog = new THREE.Fog(0x0f1115, 25, 60);
+
+  const camera = new THREE.PerspectiveCamera(45, wrap.clientWidth / wrap.clientHeight, 0.1, 200);
+  camera.position.set(20, 15, 26);
+
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(wrap.clientWidth, wrap.clientHeight);
+
+  const controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.target.set(0, 1, -1);
+  controls.maxPolarAngle = Math.PI / 2.1;
+  controls.minDistance = 8;
+  controls.maxDistance = 40;
+  controls.enableDamping = true;
+
+  // Lighting: warm office-at-night mood matching the site's amber/teal palette
+  scene.add(new THREE.AmbientLight(0x404860, 1.1));
+  const keyLight = new THREE.DirectionalLight(0xfff1d6, 0.9);
+  keyLight.position.set(10, 20, 10);
+  scene.add(keyLight);
+  const rimLight = new THREE.PointLight(0x4fd1c5, 0.6, 40);
+  rimLight.position.set(-12, 6, 8);
+  scene.add(rimLight);
+
+  // Ground
+  const groundMat = new THREE.MeshStandardMaterial({ color: 0x171a21, roughness: 0.95 });
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), groundMat);
+  ground.rotation.x = -Math.PI / 2;
+  scene.add(ground);
+
+  // Faint grid to sell the "office floor" feel
+  const grid = new THREE.GridHelper(60, 30, 0x2a2f3a, 0x1c2028);
+  scene.add(grid);
+
+  // ---------------------------------------------------------------
+  // Build each room as a distinct 3D block with a floating label
+  // ---------------------------------------------------------------
+  const clickableMeshes = [];
+  const roomGroups = [];
+
+  function makeTextSprite(text, color) {
+    const cnv = document.createElement('canvas');
+    cnv.width = 512; cnv.height = 128;
+    const ctx = cnv.getContext('2d');
+    ctx.fillStyle = 'rgba(23,26,33,0.85)';
+    ctx.roundRect ? ctx.roundRect(0, 20, 512, 88, 16) : ctx.fillRect(0, 20, 512, 88);
+    ctx.fill();
+    ctx.font = '600 40px Arial';
+    ctx.fillStyle = color;
+    ctx.textAlign = 'center';
+    ctx.fillText(text, 256, 78);
+    const texture = new THREE.CanvasTexture(cnv);
+    const mat = new THREE.SpriteMaterial({ map: texture, transparent: true });
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(4.2, 1.05, 1);
+    return sprite;
+  }
+
+  ROOMS.forEach((room) => {
+    const group = new THREE.Group();
+    group.position.set(room.pos[0], 0, room.pos[2]);
+
+    const height = 2.4 + (room.key === 'ceo' ? 1 : 0);
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: room.color,
+      roughness: 0.4,
+      metalness: 0.1,
+      emissive: room.color,
+      emissiveIntensity: 0.15,
+    });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(3.4, height, 3.4), bodyMat);
+    body.position.y = height / 2;
+    body.userData.room = room;
+    group.add(body);
+
+    // Rooftop "sign" glow to mimic the site's teal presence-dot signature
+    const signColor = 0x4fd1c5;
+    const sign = new THREE.Mesh(
+      new THREE.SphereGeometry(0.18, 16, 16),
+      new THREE.MeshBasicMaterial({ color: signColor })
+    );
+    sign.position.set(1.4, height + 0.3, 1.4);
+    group.add(sign);
+
+    const label = makeTextSprite(`${room.emoji} ${room.label}`, '#e8e6e1');
+    label.position.set(0, height + 1.1, 0);
+    group.add(label);
+
+    scene.add(group);
+    roomGroups.push({ group, body, sign, room, baseHeight: height });
+    clickableMeshes.push(body);
+  });
+
+  function applyLockState() {
+    roomGroups.forEach(({ body, sign, room }) => {
+      const unlocked = companyLevel >= room.unlockLevel;
+      body.material.emissiveIntensity = unlocked ? 0.28 : 0.03;
+      body.material.opacity = unlocked ? 1 : 0.35;
+      body.material.transparent = !unlocked;
+      sign.material.color.set(unlocked ? 0x4fd1c5 : 0x555b68);
+    });
+  }
+
+  // ---------------------------------------------------------------
+  // Signature feature: real employees wandering the office floor.
+  // Each dot = one employee from your actual HR data.
+  // ---------------------------------------------------------------
+  const employeeDots = [];
+  function spawnEmployeeDots(count) {
+    employeeDots.forEach((d) => scene.remove(d.mesh));
+    employeeDots.length = 0;
+    for (let i = 0; i < count; i++) {
+      const mesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.16, 12, 12),
+        new THREE.MeshBasicMaterial({ color: 0xf5c242 })
+      );
+      const x = (Math.random() - 0.5) * 24;
+      const z = (Math.random() - 0.5) * 16;
+      mesh.position.set(x, 0.3, z);
+      scene.add(mesh);
+      employeeDots.push({
+        mesh,
+        target: new THREE.Vector3(x, 0.3, z),
+        speed: 0.4 + Math.random() * 0.3,
+      });
+    }
+  }
+  function pickNewTarget(dot) {
+    dot.target.set((Math.random() - 0.5) * 24, 0.3, (Math.random() - 0.5) * 16);
+  }
+
+  // ---------------------------------------------------------------
+  // Raycasting for click + hover
+  // ---------------------------------------------------------------
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
+  const tooltip = document.getElementById('room-tooltip');
+
+  function updatePointer(e) {
+    const rect = canvas.getBoundingClientRect();
+    pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  }
+
+  canvas.addEventListener('mousemove', (e) => {
+    updatePointer(e);
+    raycaster.setFromCamera(pointer, camera);
+    const hits = raycaster.intersectObjects(clickableMeshes);
+    if (hits.length) {
+      const room = hits[0].object.userData.room;
+      const unlocked = companyLevel >= room.unlockLevel;
+      tooltip.style.display = 'block';
+      tooltip.style.left = `${e.clientX - canvas.getBoundingClientRect().left}px`;
+      tooltip.style.top = `${e.clientY - canvas.getBoundingClientRect().top}px`;
+      tooltip.textContent = unlocked ? `${room.emoji} ${room.label} — click to enter` : `🔒 Unlocks at Level ${room.unlockLevel}`;
+      canvas.style.cursor = unlocked ? 'pointer' : 'not-allowed';
+    } else {
+      tooltip.style.display = 'none';
+      canvas.style.cursor = 'default';
+    }
+  });
+
+  canvas.addEventListener('click', (e) => {
+    updatePointer(e);
+    raycaster.setFromCamera(pointer, camera);
+    const hits = raycaster.intersectObjects(clickableMeshes);
+    if (!hits.length) return;
+    const room = hits[0].object.userData.room;
+    if (companyLevel >= room.unlockLevel && room.href) {
+      window.location.href = room.href;
+    }
+  });
+
+  // ---------------------------------------------------------------
+  // Load real company data, then start the render loop
+  // ---------------------------------------------------------------
+  async function loadCompanyData() {
+    try {
+      const { company, stats } = await DevCity.request('/dashboard');
+      companyLevel = company.level || 1;
+      employeeCount = stats.employeeCount || 0;
+    } catch (err) {
+      console.error('Could not load company data, using defaults:', err.message);
+    }
+    document.getElementById('level-pill').textContent = `Level ${companyLevel} startup`;
+    document.getElementById('headcount-pill').textContent = `${employeeCount} employee${employeeCount === 1 ? '' : 's'} on the floor`;
+    applyLockState();
+    spawnEmployeeDots(Math.max(employeeCount, 2)); // show at least 2 so the office never looks empty
+    document.getElementById('loading-overlay').style.display = 'none';
+  }
+
+  function animate() {
+    requestAnimationFrame(animate);
+    controls.update();
+
+    employeeDots.forEach((dot) => {
+      const dir = new THREE.Vector3().subVectors(dot.target, dot.mesh.position);
+      if (dir.length() < 0.3) {
+        pickNewTarget(dot);
+      } else {
+        dir.normalize().multiplyScalar(dot.speed * 0.02);
+        dot.mesh.position.add(dir);
+      }
+    });
+
+    renderer.render(scene, camera);
+  }
+
+  window.addEventListener('resize', () => {
+    camera.aspect = wrap.clientWidth / wrap.clientHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(wrap.clientWidth, wrap.clientHeight);
+  });
+
+  loadCompanyData();
+  animate();
+
+  } catch (err) {
+    console.error(err);
+    showFatalError(
+      `Something went wrong building the 3D scene: ${err.message}.<br/>` +
+      'Open the browser console (F12) for the full error, or try the 2D Office view instead.'
+    );
+  }
+</script>
+
+</body>
+</html>

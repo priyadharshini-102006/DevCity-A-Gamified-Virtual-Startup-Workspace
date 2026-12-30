@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DevCity — Meeting Room</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<nav class="navbar">
+  <div class="brand"><span class="dot">▣</span> DevCity</div>
+  <div class="nav-links">
+    <a href="office.html">Office</a>
+    <a href="office3d.html">3D Office</a>
+    <a href="dashboard.html">Dashboard</a>
+    <a href="employees.html">HR</a>
+    <a href="board.html">Projects</a>
+    <a href="chat.html">Chat</a>
+    <a href="#" id="logout-link" class="btn btn-ghost btn-sm">Log out</a>
+  </div>
+</nav>
+
+<div class="container mt-32">
+  <h1>📅 Meeting Room</h1>
+  <p>Real-time team chat — everyone signed into your company sees this.</p>
+
+  <div class="chat-shell mt-24">
+    <div class="chat-sidebar">
+      <h4>Channels</h4>
+      <div class="channel active" data-channel="general">#general</div>
+      <div class="channel" data-channel="dev">#dev</div>
+      <div class="channel" data-channel="random">#random</div>
+      <p id="connection-status" style="font-size:12px; margin-top:24px;">Connecting…</p>
+    </div>
+    <div class="chat-main">
+      <div class="chat-messages" id="messages"></div>
+      <div class="chat-input">
+        <input id="msg-input" placeholder="Message #general" />
+        <button class="btn btn-primary" id="send-btn">Send</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="js/vendor/socket.io.min.js"></script>
+<script src="js/api.js"></script>
+<script>
+  DevCity.requireAuth();
+  document.getElementById('logout-link').addEventListener('click', (e) => { e.preventDefault(); DevCity.logout(); });
+
+  const SOCKET_URL = 'http://localhost:5000';
+  let currentChannel = 'general';
+
+  const socket = io(SOCKET_URL, { auth: { token: DevCity.token() } });
+
+  socket.on('connect', () => {
+    document.getElementById('connection-status').textContent = '🟢 Connected';
+    loadHistory(currentChannel);
+  });
+  socket.on('connect_error', (err) => {
+    document.getElementById('connection-status').textContent = `🔴 ${err.message}`;
+  });
+  socket.on('chat:message', (msg) => {
+    if (msg.channel === currentChannel) renderMessage(msg);
+  });
+
+  function renderMessage(msg) {
+    const box = document.getElementById('messages');
+    const div = document.createElement('div');
+    div.className = 'msg';
+    div.innerHTML = `
+      <span class="who">${msg.sender}</span>
+      <span class="when">${DevCity.timeAgo(msg.createdAt)}</span>
+      <div class="body"></div>
+    `;
+    div.querySelector('.body').textContent = msg.text; // textContent avoids HTML injection
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  async function loadHistory(channel) {
+    document.getElementById('messages').innerHTML = '';
+    try {
+      const history = await DevCity.request(`/messages?channel=${channel}`);
+      history.forEach(renderMessage);
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  document.querySelectorAll('.channel').forEach(el => {
+    el.addEventListener('click', () => {
+      document.querySelectorAll('.channel').forEach(c => c.classList.remove('active'));
+      el.classList.add('active');
+      currentChannel = el.dataset.channel;
+      document.getElementById('msg-input').placeholder = `Message #${currentChannel}`;
+      loadHistory(currentChannel);
+    });
+  });
+
+  function send() {
+    const input = document.getElementById('msg-input');
+    const text = input.value.trim();
+    if (!text) return;
+    socket.emit('chat:message', { channel: currentChannel, text });
+    input.value = '';
+  }
+  document.getElementById('send-btn').addEventListener('click', send);
+  document.getElementById('msg-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') send();
+  });
+</script>
+
+</body>
+</html>

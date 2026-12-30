@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DevCity — Your Office</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<nav class="navbar">
+  <div class="brand"><span class="dot">▣</span> DevCity</div>
+  <div class="nav-links">
+    <a href="office.html">Office</a>
+    <a href="office3d.html">3D Office</a>
+    <a href="dashboard.html">Dashboard</a>
+    <a href="employees.html">HR</a>
+    <a href="board.html">Projects</a>
+    <a href="chat.html">Chat</a>
+    <a href="#" id="logout-link" class="btn btn-ghost btn-sm">Log out</a>
+  </div>
+</nav>
+
+<div class="container mt-32">
+  <div class="flex-between">
+    <div>
+      <span class="pill" id="level-pill">Level 1 startup</span>
+      <h1 id="company-name" style="margin-top:10px;">Your Company</h1>
+      <p id="welcome-line">Welcome back, Founder.</p>
+    </div>
+    <a href="office3d.html" class="btn btn-primary">🧭 Enter 3D Office</a>
+  </div>
+
+  <div class="card mt-24" style="display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;">
+    <div>
+      <strong style="font-size:13.5px;">🎮 Demo mode</strong>
+      <p style="margin:2px 0 0; font-size:12.5px;">
+        Rooms unlock automatically as you add employees / complete tasks. For testing or a
+        presentation, jump the level directly instead of grinding it out.
+      </p>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <button class="btn btn-ghost btn-sm demo-level-btn" data-level="3">Unlock Finance (L3)</button>
+      <button class="btn btn-ghost btn-sm demo-level-btn" data-level="4">Unlock Knowledge (L4)</button>
+      <button class="btn btn-ghost btn-sm demo-level-btn" data-level="5">Unlock Server + AI (L5)</button>
+    </div>
+  </div>
+
+  <div class="floor-plan" id="floor-plan"></div>
+</div>
+
+
+<script src="js/api.js"></script>
+<script>
+  DevCity.requireAuth();
+  const user = DevCity.user();
+
+  document.getElementById('welcome-line').textContent = `Welcome back, ${user?.name || 'Founder'}.`;
+
+  document.getElementById('logout-link').addEventListener('click', (e) => {
+    e.preventDefault();
+    DevCity.logout();
+  });
+
+  // Same room list as the 3D office, so both hubs always agree on what's unlocked.
+  const ROOMS = [
+    { emoji: '🏢', label: 'CEO Room',         desc: 'Company dashboard',       href: 'dashboard.html', unlockLevel: 1 },
+    { emoji: '💻', label: 'Development Room', desc: 'Projects & kanban board', href: 'board.html',     unlockLevel: 1 },
+    { emoji: '👥', label: 'HR Room',          desc: 'Employee management',     href: 'employees.html', unlockLevel: 1 },
+    { emoji: '📅', label: 'Meeting Room',     desc: 'Team chat',               href: 'chat.html',      unlockLevel: 1 },
+    { emoji: '📈', label: 'Finance Room',     desc: 'Income & expenses',       href: 'finance.html',   unlockLevel: 3 },
+    { emoji: '📚', label: 'Knowledge Room',   desc: 'Team docs & notes',       href: 'knowledge.html', unlockLevel: 4 },
+    { emoji: '🖥️', label: 'Server Room',      desc: 'Deployment history',      href: 'server.html',    unlockLevel: 5 },
+    { emoji: '🤖', label: 'AI Assistant',     desc: 'Ask the AI PM',           href: 'ai.html',        unlockLevel: 5 },
+  ];
+
+  function renderRooms(level) {
+    document.getElementById('floor-plan').innerHTML = ROOMS.map((room) => {
+      const unlocked = level >= room.unlockLevel;
+      const tag = unlocked ? 'a' : 'div';
+      const attrs = unlocked
+        ? `href="${room.href}"`
+        : `style="opacity:.45; cursor:not-allowed;" title="Unlocks at Level ${room.unlockLevel}"`;
+      const desc = unlocked ? room.desc : `Locked — reach Level ${room.unlockLevel}`;
+      return `
+        <${tag} class="room" ${attrs}>
+          <span class="sign"></span>
+          <div class="emoji">${room.emoji}</div>
+          <h3>${room.label}</h3>
+          <p>${desc}</p>
+        </${tag}>
+      `;
+    }).join('');
+  }
+
+  async function loadCompany() {
+    // Render immediately from cached data so the page isn't blank while loading...
+    const cached = DevCity.company();
+    renderRooms(cached?.level || 1);
+    document.getElementById('company-name').textContent = cached?.name || 'Your Company';
+    document.getElementById('level-pill').textContent = `Level ${cached?.level || 1} startup`;
+
+    // ...then refresh with the real, auto-computed level from the server.
+    try {
+      const { company } = await DevCity.request('/dashboard');
+      document.getElementById('company-name').textContent = company.name;
+      document.getElementById('level-pill').textContent = `Level ${company.level} startup`;
+      renderRooms(company.level);
+    } catch (err) {
+      console.error('Could not refresh company level:', err.message);
+    }
+  }
+
+  document.querySelectorAll('.demo-level-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        await DevCity.request('/company/level', { method: 'PATCH', body: { level: Number(btn.dataset.level) } });
+        await loadCompany();
+      } catch (err) {
+        alert(err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  });
+
+  loadCompany();
+</script>
+
+</body>
+</html>

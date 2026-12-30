@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DevCity — Development Room</title>
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<nav class="navbar">
+  <div class="brand"><span class="dot">▣</span> DevCity</div>
+  <div class="nav-links">
+    <a href="office.html">Office</a>
+    <a href="office3d.html">3D Office</a>
+    <a href="dashboard.html">Dashboard</a>
+    <a href="employees.html">HR</a>
+    <a href="board.html">Projects</a>
+    <a href="chat.html">Chat</a>
+    <a href="#" id="logout-link" class="btn btn-ghost btn-sm">Log out</a>
+  </div>
+</nav>
+
+<div class="container mt-32">
+  <div class="flex-between">
+    <div>
+      <h1>💻 Development Room</h1>
+      <p>Pick a project, then drag tasks across the board.</p>
+    </div>
+    <button class="btn btn-primary" id="open-new-project">+ New project</button>
+  </div>
+
+  <div class="card mt-24" id="new-project-card" style="display:none;">
+    <label>Project title</label>
+    <input id="proj-title" placeholder="Mobile App Revamp" />
+    <label>Description</label>
+    <textarea id="proj-desc" placeholder="What's this project about?"></textarea>
+    <div class="error-text" id="proj-error"></div>
+    <div style="display:flex; gap:10px; margin-top:16px;">
+      <button class="btn btn-primary btn-sm" id="save-project">Create project</button>
+      <button class="btn btn-ghost btn-sm" id="cancel-project">Cancel</button>
+    </div>
+  </div>
+
+  <div class="mt-24" style="display:flex; gap:10px; flex-wrap:wrap;" id="project-tabs"></div>
+  <div class="empty-state hidden" id="no-projects">No projects yet — create one to open its board.</div>
+
+  <div id="board-area" class="hidden">
+    <div class="flex-between mt-24">
+      <h3 id="active-project-title" style="margin:0;"></h3>
+      <button class="btn btn-ghost btn-sm" id="open-new-task">+ Add task</button>
+    </div>
+
+    <div class="card mt-24" id="new-task-card" style="display:none;">
+      <div class="grid-3">
+        <div><label>Task title</label><input id="task-title" placeholder="Design login screen" /></div>
+        <div><label>Assignee</label><input id="task-assignee" placeholder="Optional" /></div>
+        <div><label>Priority</label>
+          <select id="task-priority"><option>Low</option><option selected>Medium</option><option>High</option></select>
+        </div>
+      </div>
+      <div class="error-text" id="task-error"></div>
+      <div style="display:flex; gap:10px; margin-top:14px;">
+        <button class="btn btn-primary btn-sm" id="save-task">Add task</button>
+        <button class="btn btn-ghost btn-sm" id="cancel-task">Cancel</button>
+      </div>
+    </div>
+
+    <div class="board" id="board">
+      <div class="column" data-status="Backlog"><h4>Backlog</h4><div class="col-body"></div></div>
+      <div class="column" data-status="In Progress"><h4>In Progress</h4><div class="col-body"></div></div>
+      <div class="column" data-status="Review"><h4>Review</h4><div class="col-body"></div></div>
+      <div class="column" data-status="Done"><h4>Done</h4><div class="col-body"></div></div>
+    </div>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script>
+  DevCity.requireAuth();
+  document.getElementById('logout-link').addEventListener('click', (e) => { e.preventDefault(); DevCity.logout(); });
+
+  let projects = [];
+  let activeProjectId = null;
+
+  document.getElementById('open-new-project').onclick = () => document.getElementById('new-project-card').style.display = 'block';
+  document.getElementById('cancel-project').onclick = () => document.getElementById('new-project-card').style.display = 'none';
+
+  document.getElementById('save-project').onclick = async () => {
+    const errorEl = document.getElementById('proj-error');
+    errorEl.textContent = '';
+    try {
+      const project = await DevCity.request('/projects', {
+        method: 'POST',
+        body: {
+          title: document.getElementById('proj-title').value,
+          description: document.getElementById('proj-desc').value,
+        },
+      });
+      document.getElementById('new-project-card').style.display = 'none';
+      document.getElementById('proj-title').value = '';
+      document.getElementById('proj-desc').value = '';
+      await loadProjects();
+      selectProject(project._id);
+    } catch (err) {
+      errorEl.textContent = err.message;
+    }
+  };
+
+  async function loadProjects() {
+    projects = await DevCity.request('/projects');
+    document.getElementById('no-projects').classList.toggle('hidden', projects.length > 0);
+    const tabs = document.getElementById('project-tabs');
+    tabs.innerHTML = projects.map(p => `
+      <button class="btn ${p._id === activeProjectId ? 'btn-primary' : 'btn-ghost'} btn-sm project-tab" data-id="${p._id}">
+        ${p.title}
+      </button>
+    `).join('');
+    tabs.querySelectorAll('.project-tab').forEach(btn => {
+      btn.onclick = () => selectProject(btn.dataset.id);
+    });
+    if (!activeProjectId && projects.length) selectProject(projects[0]._id);
+  }
+
+  function selectProject(id) {
+    activeProjectId = id;
+    const project = projects.find(p => p._id === id);
+    document.getElementById('board-area').classList.remove('hidden');
+    document.getElementById('active-project-title').textContent = project?.title || '';
+    loadProjects(); // refresh tab highlighting
+    loadTasks();
+  }
+
+  document.getElementById('open-new-task').onclick = () => document.getElementById('new-task-card').style.display = 'block';
+  document.getElementById('cancel-task').onclick = () => document.getElementById('new-task-card').style.display = 'none';
+
+  document.getElementById('save-task').onclick = async () => {
+    const errorEl = document.getElementById('task-error');
+    errorEl.textContent = '';
+    try {
+      await DevCity.request(`/projects/${activeProjectId}/tasks`, {
+        method: 'POST',
+        body: {
+          title: document.getElementById('task-title').value,
+          assignee: document.getElementById('task-assignee').value,
+          priority: document.getElementById('task-priority').value,
+        },
+      });
+      document.getElementById('new-task-card').style.display = 'none';
+      document.getElementById('task-title').value = '';
+      document.getElementById('task-assignee').value = '';
+      loadTasks();
+    } catch (err) {
+      errorEl.textContent = err.message;
+    }
+  };
+
+  async function loadTasks() {
+    if (!activeProjectId) return;
+    const tasks = await DevCity.request(`/projects/${activeProjectId}/tasks`);
+    document.querySelectorAll('.column').forEach(col => {
+      const status = col.dataset.status;
+      const body = col.querySelector('.col-body');
+      const colTasks = tasks.filter(t => t.status === status);
+      body.innerHTML = colTasks.map(t => `
+        <div class="task-card" draggable="true" data-id="${t._id}">
+          <div>${t.title}</div>
+          ${t.assignee ? `<div style="color:var(--text-muted); font-size:12px; margin-top:4px;">👤 ${t.assignee}</div>` : ''}
+          <span class="priority-tag priority-${t.priority}">${t.priority}</span>
+        </div>
+      `).join('');
+    });
+    attachDragHandlers();
+  }
+
+  function attachDragHandlers() {
+    document.querySelectorAll('.task-card').forEach(card => {
+      card.addEventListener('dragstart', () => card.classList.add('dragging'));
+      card.addEventListener('dragend', () => card.classList.remove('dragging'));
+    });
+    document.querySelectorAll('.column').forEach(col => {
+      col.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        col.classList.add('drop-target');
+      });
+      col.addEventListener('dragleave', () => col.classList.remove('drop-target'));
+      col.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        col.classList.remove('drop-target');
+        const dragging = document.querySelector('.dragging');
+        if (!dragging) return;
+        const taskId = dragging.dataset.id;
+        const newStatus = col.dataset.status;
+        await DevCity.request(`/projects/tasks/${taskId}`, { method: 'PATCH', body: { status: newStatus } });
+        loadTasks();
+      });
+    });
+  }
+
+  loadProjects();
+</script>
+
+</body>
+</html>
